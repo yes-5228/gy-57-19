@@ -99,7 +99,23 @@ def _check_maintenance_conflict(coach_id: int, start_time: datetime, end_time: d
     )
 
 
-def create_maintenance(payload: CarMaintenanceCreate) -> CarMaintenanceReadWithCancellations:
+def _conflicts_to_info(conflicts) -> list[CancelledAppointmentInfo]:
+    result: list[CancelledAppointmentInfo] = []
+    for appt in conflicts:
+        student = students.get(appt.student_id)
+        result.append(
+            CancelledAppointmentInfo(
+                appointment_id=appt.id,
+                student_id=appt.student_id,
+                student_name=student.name if student else "",
+                start_time=appt.start_time,
+                end_time=appt.end_time,
+            )
+        )
+    return result
+
+
+def create_maintenance(payload: CarMaintenanceCreate, dry_run: bool = False) -> CarMaintenanceReadWithCancellations:
     if payload.coach_id not in coaches:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Coach not found")
     start_time = _as_naive(payload.start_time)
@@ -112,6 +128,20 @@ def create_maintenance(payload: CarMaintenanceCreate) -> CarMaintenanceReadWithC
         raise HTTPException(status.HTTP_409_CONFLICT, "A maintenance record already exists during this time slot for this coach")
 
     conflicts = _find_conflict_appointments(payload.coach_id, start_time, end_time)
+    conflict_info = _conflicts_to_info(conflicts)
+
+    if dry_run:
+        preview = CarMaintenance(
+            id=0,
+            coach_id=payload.coach_id,
+            start_time=start_time,
+            end_time=end_time,
+            status=MaintenanceStatus.scheduled,
+            reason=payload.reason,
+            created_at=datetime.now(),
+        )
+        return _maintenance_with_cancellations(preview, conflict_info)
+
     cancelled = _cancel_conflicts(conflicts)
 
     maintenance = CarMaintenance(

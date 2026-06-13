@@ -38,7 +38,7 @@
         <div v-if="message" :class="['message', messageKind]">
           <div>{{ message }}</div>
           <div v-if="cancelledHint" class="cancelled-hint">
-            <div class="cancelled-title">⚠ 该时段已有预约，已自动取消：</div>
+            <div class="cancelled-title">⚠ 以下预约已被自动取消：</div>
             <ul>
               <li v-for="c in cancelledHint" :key="c.appointment_id">
                 {{ c.student_name }} · {{ formatDateTime(c.start_time) }} - {{ formatDateTime(c.end_time) }}
@@ -80,10 +80,9 @@
               <td>
                 <div class="actions">
                   <select
-                    v-if="item.status !== 'completed' && item.status !== 'cancelled'"
                     class="ghost small"
                     :value="item.status"
-                    @change="updateStatus(item.id, ($event.target as HTMLSelectElement).value)"
+                    @change="handleStatusChange(item.id, ($event.target as HTMLSelectElement).value)"
                   >
                     <option value="scheduled">已排期</option>
                     <option value="in_progress">进行中</option>
@@ -104,6 +103,38 @@
           </tbody>
         </table>
       </section>
+    </div>
+
+    <div v-if="confirmDialog.show" class="modal-overlay" @click.self="confirmDialog.show = false">
+      <div class="modal">
+        <h3>⚠ 确认取消预约</h3>
+        <p>该时段已有以下预约，确认创建维护记录将自动取消这些预约：</p>
+        <ul class="confirm-list">
+          <li v-for="c in confirmDialog.conflicts" :key="c.appointment_id">
+            <strong>{{ c.student_name }}</strong> · {{ formatDateTime(c.start_time) }} - {{ formatDateTime(c.end_time) }}
+          </li>
+        </ul>
+        <div class="modal-actions">
+          <button class="ghost" @click="confirmDialog.show = false">取消</button>
+          <button class="primary danger-btn" @click="confirmCreate">确认创建并取消预约</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="statusConfirmDialog.show" class="modal-overlay" @click.self="statusConfirmDialog.show = false">
+      <div class="modal">
+        <h3>⚠ 确认激活维护记录</h3>
+        <p>将该维护记录改回活跃状态，以下预约将被自动取消：</p>
+        <ul class="confirm-list">
+          <li v-for="c in statusConfirmDialog.conflicts" :key="c.appointment_id">
+            <strong>{{ c.student_name }}</strong> · {{ formatDateTime(c.start_time) }} - {{ formatDateTime(c.end_time) }}
+          </li>
+        </ul>
+        <div class="modal-actions">
+          <button class="ghost" @click="statusConfirmDialog.show = false">取消</button>
+          <button class="primary danger-btn" @click="confirmStatusChange">确认激活并取消预约</button>
+        </div>
+      </div>
     </div>
   </section>
 </template>
@@ -131,7 +162,7 @@ const emit = defineEmits(['changed'])
 const maintenances = ref([])
 const message = ref('')
 const messageKind = ref('')
-const cancelledHint = ref<any[] | null>(null)
+const cancelledHint = ref(null)
 const initialStart = addHours(new Date(), 24)
 const form = reactive({
   coach_id: '',
@@ -140,8 +171,20 @@ const form = reactive({
   reason: '',
 })
 
-function statusLabel(status: string) {
-  const map: Record<string, string> = {
+const confirmDialog = reactive({
+  show: false,
+  conflicts: [],
+})
+
+const statusConfirmDialog = reactive({
+  show: false,
+  maintenanceId: null,
+  newStatus: '',
+  conflicts: [],
+})
+
+function statusLabel(status) {
+  const map = {
     scheduled: '已排期',
     in_progress: '进行中',
     completed: '已完成',
@@ -150,8 +193,19 @@ function statusLabel(status: string) {
   return map[status] || status
 }
 
+function isActiveStatus(status) {
+  return status === 'scheduled' || status === 'in_progress'
+}
+
 async function load() {
   maintenances.value = await maintenanceApi.list()
+}
+
+function showCancelledInfo(result) {
+  if (result?.cancelled_appointments?.length) {
+    messageKind.value = 'warning'
+    cancelledHint.value = result.cancelled_appointments
+  }
 }
 
 async function submit() {
@@ -159,20 +213,36 @@ async function submit() {
   messageKind.value = ''
   cancelledHint.value = null
   try {
-    const result: any = await maintenanceApi.create({
+    const payload = {
       ...form,
       start_time: new Date(form.start_time).toISOString(),
       end_time: new Date(form.end_time).toISOString(),
-    })
+    }
+
+    const preview = await maintenanceApi.preview(payload)
+
+    if (preview?.cancelled_appointments?.length) {
+      confirmDialog.conflicts = preview.cancelled_appointments
+      confirmDialog.show = true
+      return
+    }
+
+    await doCreate(payload)
+  } catch (error) {
+    message.value = error.message
+  }
+}
+
+async function doCreate(payload) {
+  try {
+    const result = await maintenanceApi.create(payload)
     message.value = '维护记录已创建'
     messageKind.value = 'success'
-    if (result?.cancelled_appointments?.length) {
-      messageKind.value = 'warning'
-      cancelledHint.value = result.cancelled_appointments
-    }
+    showCancelledInfo(result)
     form.start_time = toLocalInputValue(initialStart)
     form.end_time = toLocalInputValue(addHours(initialStart, 8))
     form.reason = ''
+    confirmDialog.show = false
     await load()
     emit('changed')
   } catch (error) {
@@ -180,18 +250,52 @@ async function submit() {
   }
 }
 
-async function updateStatus(id: number, status: string) {
+async function confirmCreate() {
+  const payload = {
+    ...form,
+    start_time: new Date(form.start_time).toISOString(),
+    end_time: new Date(form.end_time).toISOString(),
+  }
+  await doCreate(payload)
+}
+
+async function handleStatusChange(maintenanceId, newStatus) {
   message.value = ''
   messageKind.value = ''
   cancelledHint.value = null
+
+  const item = maintenances.value.find((m) => m.id === maintenanceId)
+  if (!item) return
+
+  if (!isActiveStatus(item.status) && isActiveStatus(newStatus)) {
+    try {
+      const preview = await maintenanceApi.preview({
+        coach_id: item.coach_id,
+        start_time: item.start_time,
+        end_time: item.end_time,
+      })
+      if (preview?.cancelled_appointments?.length) {
+        statusConfirmDialog.maintenanceId = maintenanceId
+        statusConfirmDialog.newStatus = newStatus
+        statusConfirmDialog.conflicts = preview.cancelled_appointments
+        statusConfirmDialog.show = true
+        return
+      }
+    } catch {
+      // preview failed, fall through to direct update
+    }
+  }
+
+  await doUpdateStatus(maintenanceId, newStatus)
+}
+
+async function doUpdateStatus(maintenanceId, newStatus) {
   try {
-    const result: any = await maintenanceApi.updateStatus(id, status)
+    const result = await maintenanceApi.updateStatus(maintenanceId, newStatus)
     message.value = '维护状态已更新'
     messageKind.value = 'success'
-    if (result?.cancelled_appointments?.length) {
-      messageKind.value = 'warning'
-      cancelledHint.value = result.cancelled_appointments
-    }
+    showCancelledInfo(result)
+    statusConfirmDialog.show = false
     await load()
     emit('changed')
   } catch (error) {
@@ -199,8 +303,14 @@ async function updateStatus(id: number, status: string) {
   }
 }
 
-async function remove(id: number) {
+async function confirmStatusChange() {
+  await doUpdateStatus(statusConfirmDialog.maintenanceId, statusConfirmDialog.newStatus)
+}
+
+async function remove(id) {
   message.value = ''
+  messageKind.value = ''
+  cancelledHint.value = null
   try {
     if (!confirm('确认删除该维护记录？')) return
     await maintenanceApi.remove(id)
@@ -250,5 +360,61 @@ watch(() => props.refreshToken, load)
 .cancelled-hint li {
   margin: 2px 0;
   font-size: 13px;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.modal {
+  background: #fff;
+  border-radius: 10px;
+  padding: 24px;
+  max-width: 480px;
+  width: 90%;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+}
+
+.modal h3 {
+  margin: 0 0 12px;
+  font-size: 18px;
+  color: #92400e;
+}
+
+.modal p {
+  margin: 0 0 12px;
+  color: #334e68;
+  font-size: 14px;
+}
+
+.confirm-list {
+  margin: 0 0 16px;
+  padding-left: 20px;
+}
+
+.confirm-list li {
+  margin: 4px 0;
+  font-size: 14px;
+  color: #1f2933;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.danger-btn {
+  background: #b42318;
+}
+
+.danger-btn:hover {
+  background: #9a1c14;
 }
 </style>

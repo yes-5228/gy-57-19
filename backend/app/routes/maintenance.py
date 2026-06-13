@@ -21,8 +21,8 @@ def get_maintenances(
 
 
 @router.post("", response_model=CarMaintenanceReadWithCancellations, status_code=201)
-def add_maintenance(payload: CarMaintenanceCreate) -> CarMaintenanceReadWithCancellations:
-    return create_maintenance(payload)
+def add_maintenance(payload: CarMaintenanceCreate, dry_run: bool = False) -> CarMaintenanceReadWithCancellations:
+    return create_maintenance(payload, dry_run)
 
 
 @router.patch("/{maintenance_id}/status", response_model=CarMaintenanceReadWithCancellations)

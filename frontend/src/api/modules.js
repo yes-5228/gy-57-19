@@ -24,6 +24,7 @@ export const appointmentApi = {
 
 export const maintenanceApi = {
   list: (params) => api.get('/maintenance', { params }),
+  preview: (payload) => api.post('/maintenance', payload, { params: { dry_run: true } }),
   create: (payload) => api.post('/maintenance', payload),
   updateStatus: (id, status) => api.patch(`/maintenance/${id}/status`, { status }),
   remove: (id) => api.delete(`/maintenance/${id}`),
