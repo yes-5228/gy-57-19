@@ -2,9 +2,9 @@ from datetime import datetime
 
 from fastapi import HTTPException, status
 
-from app.models import Appointment, AppointmentStatus
+from app.models import Appointment, AppointmentStatus, MaintenanceStatus
 from app.schemas import AppointmentCreate, AppointmentRead
-from app.store import appointments, cancel_rule, coaches, next_id, students
+from app.store import appointments, cancel_rule, car_maintenances, coaches, next_id, students
 
 
 def appointment_to_read(appointment: Appointment) -> AppointmentRead:
@@ -60,6 +60,16 @@ def create_appointment(payload: AppointmentCreate) -> AppointmentRead:
     )
     if has_conflict:
         raise HTTPException(status.HTTP_409_CONFLICT, "Coach already has a booking in this time slot")
+
+    has_maintenance_conflict = any(
+        item.status in (MaintenanceStatus.scheduled, MaintenanceStatus.in_progress)
+        and item.coach_id == payload.coach_id
+        and start_time < item.end_time
+        and end_time > item.start_time
+        for item in car_maintenances.values()
+    )
+    if has_maintenance_conflict:
+        raise HTTPException(status.HTTP_409_CONFLICT, "The coach's vehicle is under maintenance during this time slot")
 
     duration_hours = (end_time - start_time).total_seconds() / 3600
     if students[payload.student_id].remaining_hours < duration_hours:

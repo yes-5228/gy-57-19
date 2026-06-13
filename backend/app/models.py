@@ -16,6 +16,13 @@ class Student(BaseModel):
     remaining_hours: int = Field(ge=0)
 
 
+class MaintenanceStatus(str, Enum):
+    scheduled = "scheduled"
+    in_progress = "in_progress"
+    completed = "completed"
+    cancelled = "cancelled"
+
+
 class Coach(BaseModel):
     id: int
     name: str
@@ -23,6 +30,16 @@ class Coach(BaseModel):
     car_no: str
     specialties: list[str]
     active: bool = True
+
+
+class CarMaintenance(BaseModel):
+    id: int
+    coach_id: int
+    start_time: datetime
+    end_time: datetime
+    status: MaintenanceStatus = MaintenanceStatus.scheduled
+    reason: str = ""
+    created_at: datetime
 
 
 class Appointment(BaseModel):

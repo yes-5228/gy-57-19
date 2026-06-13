@@ -24,7 +24,7 @@
 </template>
 
 <script setup>
-import { CalendarDays, ClipboardList, Gauge, UserRoundCog, UsersRound } from 'lucide-vue-next'
+import { CalendarDays, Car, ClipboardList, Gauge, UserRoundCog, UsersRound } from 'lucide-vue-next'
 
 defineProps({
   modelValue: {
@@ -38,6 +38,7 @@ defineEmits(['update:modelValue'])
 const items = [
   { key: 'dashboard', label: '概览', icon: Gauge },
   { key: 'appointments', label: '预约', icon: CalendarDays },
+  { key: 'maintenance', label: '车辆维护', icon: Car },
   { key: 'coaches', label: '教练', icon: UserRoundCog },
   { key: 'students', label: '学员', icon: UsersRound },
   { key: 'stats', label: '课时统计', icon: ClipboardList },

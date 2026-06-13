@@ -1,7 +1,7 @@
 from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
 
-from app.models import AppointmentStatus
+from app.models import AppointmentStatus, MaintenanceStatus
 
 
 class StudentCreate(BaseModel):
@@ -74,3 +74,34 @@ class DashboardSummary(BaseModel):
     active_bookings: int
     completed_hours: float
     cancel_rule: dict[str, int | bool]
+
+
+class CarMaintenanceCreate(BaseModel):
+    coach_id: int
+    start_time: datetime
+    end_time: datetime
+    reason: str = Field(default="", max_length=200)
+
+    @field_validator("end_time")
+    @classmethod
+    def end_after_start(cls, value: datetime, info):
+        start_time = info.data.get("start_time")
+        if start_time and value <= start_time:
+            raise ValueError("end_time must be later than start_time")
+        return value
+
+
+class CarMaintenanceRead(BaseModel):
+    id: int
+    coach_id: int
+    coach_name: str
+    car_no: str
+    start_time: datetime
+    end_time: datetime
+    status: MaintenanceStatus
+    reason: str
+    created_at: datetime
+
+
+class CarMaintenanceUpdateStatus(BaseModel):
+    status: MaintenanceStatus

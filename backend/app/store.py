@@ -1,14 +1,15 @@
 from datetime import datetime, timedelta
 
-from app.models import Appointment, AppointmentStatus, CancelRule, Coach, Student
+from app.models import Appointment, AppointmentStatus, CancelRule, CarMaintenance, Coach, MaintenanceStatus, Student
 
 
 students: dict[int, Student] = {}
 coaches: dict[int, Coach] = {}
 appointments: dict[int, Appointment] = {}
+car_maintenances: dict[int, CarMaintenance] = {}
 cancel_rule = CancelRule()
 
-_ids = {"student": 0, "coach": 0, "appointment": 0}
+_ids = {"student": 0, "coach": 0, "appointment": 0, "maintenance": 0}
 
 
 def next_id(kind: str) -> int:
@@ -63,3 +64,14 @@ def seed_data() -> None:
     )
     appointments[appt.id] = appt
     appointments[done.id] = done
+
+    m1 = CarMaintenance(
+        id=next_id("maintenance"),
+        coach_id=c1.id,
+        start_time=now + timedelta(days=3, hours=9),
+        end_time=now + timedelta(days=3, hours=17),
+        status=MaintenanceStatus.scheduled,
+        reason="定期保养与安全检查",
+        created_at=now,
+    )
+    car_maintenances[m1.id] = m1

@@ -21,3 +21,10 @@ export const appointmentApi = {
   create: (payload) => api.post('/appointments', payload),
   cancel: (id, reason) => api.post(`/appointments/${id}/cancel`, { reason }),
 }
+
+export const maintenanceApi = {
+  list: (params) => api.get('/maintenance', { params }),
+  create: (payload) => api.post('/maintenance', payload),
+  updateStatus: (id, status) => api.patch(`/maintenance/${id}/status`, { status }),
+  remove: (id) => api.delete(`/maintenance/${id}`),
+}
