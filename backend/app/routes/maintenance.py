@@ -1,7 +1,7 @@
 from fastapi import APIRouter, status
 
 from app.models import MaintenanceStatus
-from app.schemas import CarMaintenanceCreate, CarMaintenanceRead, CarMaintenanceUpdateStatus
+from app.schemas import CarMaintenanceCreate, CarMaintenanceRead, CarMaintenanceReadWithCancellations, CarMaintenanceUpdateStatus
 from app.services.maintenance import (
     create_maintenance,
     delete_maintenance,
@@ -20,13 +20,13 @@ def get_maintenances(
     return list_maintenances(coach_id, status)
 
 
-@router.post("", response_model=CarMaintenanceRead, status_code=201)
-def add_maintenance(payload: CarMaintenanceCreate) -> CarMaintenanceRead:
+@router.post("", response_model=CarMaintenanceReadWithCancellations, status_code=201)
+def add_maintenance(payload: CarMaintenanceCreate) -> CarMaintenanceReadWithCancellations:
     return create_maintenance(payload)
 
 
-@router.patch("/{maintenance_id}/status", response_model=CarMaintenanceRead)
-def set_maintenance_status(maintenance_id: int, payload: CarMaintenanceUpdateStatus) -> CarMaintenanceRead:
+@router.patch("/{maintenance_id}/status", response_model=CarMaintenanceReadWithCancellations)
+def set_maintenance_status(maintenance_id: int, payload: CarMaintenanceUpdateStatus) -> CarMaintenanceReadWithCancellations:
     return update_maintenance_status(maintenance_id, payload.status)
 
 

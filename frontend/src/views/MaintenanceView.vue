@@ -35,7 +35,17 @@
           <Car :size="18" />
           提交维护
         </button>
-        <p v-if="message" class="message">{{ message }}</p>
+        <div v-if="message" :class="['message', messageKind]">
+          <div>{{ message }}</div>
+          <div v-if="cancelledHint" class="cancelled-hint">
+            <div class="cancelled-title">⚠ 该时段已有预约，已自动取消：</div>
+            <ul>
+              <li v-for="c in cancelledHint" :key="c.appointment_id">
+                {{ c.student_name }} · {{ formatDateTime(c.start_time) }} - {{ formatDateTime(c.end_time) }}
+              </li>
+            </ul>
+          </div>
+        </div>
       </form>
 
       <section class="panel list-panel">
@@ -120,6 +130,8 @@ const emit = defineEmits(['changed'])
 
 const maintenances = ref([])
 const message = ref('')
+const messageKind = ref('')
+const cancelledHint = ref<any[] | null>(null)
 const initialStart = addHours(new Date(), 24)
 const form = reactive({
   coach_id: '',
@@ -144,13 +156,20 @@ async function load() {
 
 async function submit() {
   message.value = ''
+  messageKind.value = ''
+  cancelledHint.value = null
   try {
-    await maintenanceApi.create({
+    const result: any = await maintenanceApi.create({
       ...form,
       start_time: new Date(form.start_time).toISOString(),
       end_time: new Date(form.end_time).toISOString(),
     })
     message.value = '维护记录已创建'
+    messageKind.value = 'success'
+    if (result?.cancelled_appointments?.length) {
+      messageKind.value = 'warning'
+      cancelledHint.value = result.cancelled_appointments
+    }
     form.start_time = toLocalInputValue(initialStart)
     form.end_time = toLocalInputValue(addHours(initialStart, 8))
     form.reason = ''
@@ -163,8 +182,16 @@ async function submit() {
 
 async function updateStatus(id: number, status: string) {
   message.value = ''
+  messageKind.value = ''
+  cancelledHint.value = null
   try {
-    await maintenanceApi.updateStatus(id, status)
+    const result: any = await maintenanceApi.updateStatus(id, status)
+    message.value = '维护状态已更新'
+    messageKind.value = 'success'
+    if (result?.cancelled_appointments?.length) {
+      messageKind.value = 'warning'
+      cancelledHint.value = result.cancelled_appointments
+    }
     await load()
     emit('changed')
   } catch (error) {
@@ -187,3 +214,41 @@ async function remove(id: number) {
 onMounted(load)
 watch(() => props.refreshToken, load)
 </script>
+
+<style scoped>
+.message {
+  margin: 0;
+  word-break: break-word;
+}
+
+.message.success {
+  color: #0f766e;
+}
+
+.message.warning {
+  color: #92400e;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  padding: 10px 12px;
+  border-radius: 6px;
+}
+
+.cancelled-hint {
+  margin-top: 8px;
+}
+
+.cancelled-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.cancelled-hint ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.cancelled-hint li {
+  margin: 2px 0;
+  font-size: 13px;
+}
+</style>

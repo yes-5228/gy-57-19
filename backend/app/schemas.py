@@ -91,6 +91,14 @@ class CarMaintenanceCreate(BaseModel):
         return value
 
 
+class CancelledAppointmentInfo(BaseModel):
+    appointment_id: int
+    student_id: int
+    student_name: str
+    start_time: datetime
+    end_time: datetime
+
+
 class CarMaintenanceRead(BaseModel):
     id: int
     coach_id: int
@@ -101,6 +109,10 @@ class CarMaintenanceRead(BaseModel):
     status: MaintenanceStatus
     reason: str
     created_at: datetime
+
+
+class CarMaintenanceReadWithCancellations(CarMaintenanceRead):
+    cancelled_appointments: list[CancelledAppointmentInfo] = []
 
 
 class CarMaintenanceUpdateStatus(BaseModel):

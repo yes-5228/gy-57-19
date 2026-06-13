@@ -3,8 +3,13 @@ from datetime import datetime
 from fastapi import HTTPException, status
 
 from app.models import CarMaintenance, MaintenanceStatus
-from app.schemas import CarMaintenanceCreate, CarMaintenanceRead
-from app.store import appointments, car_maintenances, coaches, next_id, AppointmentStatus
+from app.schemas import (
+    CancelledAppointmentInfo,
+    CarMaintenanceCreate,
+    CarMaintenanceRead,
+    CarMaintenanceReadWithCancellations,
+)
+from app.store import appointments, car_maintenances, coaches, next_id, AppointmentStatus, students
 
 
 def maintenance_to_read(maintenance: CarMaintenance) -> CarMaintenanceRead:
@@ -19,6 +24,17 @@ def maintenance_to_read(maintenance: CarMaintenance) -> CarMaintenanceRead:
         status=maintenance.status,
         reason=maintenance.reason,
         created_at=maintenance.created_at,
+    )
+
+
+def _maintenance_with_cancellations(
+    maintenance: CarMaintenance,
+    cancelled: list[CancelledAppointmentInfo],
+) -> CarMaintenanceReadWithCancellations:
+    base = maintenance_to_read(maintenance)
+    return CarMaintenanceReadWithCancellations(
+        **base.model_dump(),
+        cancelled_appointments=cancelled,
     )
 
 
@@ -40,14 +56,36 @@ def _as_naive(value: datetime) -> datetime:
     return value.astimezone().replace(tzinfo=None)
 
 
-def _check_appointment_conflict(coach_id: int, start_time: datetime, end_time: datetime, exclude_maintenance_id: int | None = None) -> bool:
-    return any(
-        item.status == AppointmentStatus.booked
+def _find_conflict_appointments(coach_id: int, start_time: datetime, end_time: datetime):
+    return [
+        item
+        for item in appointments.values()
+        if item.status == AppointmentStatus.booked
         and item.coach_id == coach_id
         and start_time < item.end_time
         and end_time > item.start_time
-        for item in appointments.values()
-    )
+    ]
+
+
+def _cancel_conflicts(conflicts) -> list[CancelledAppointmentInfo]:
+    cancelled_info: list[CancelledAppointmentInfo] = []
+    reason = "车辆进入维护时段，系统自动取消"
+    for appt in conflicts:
+        appt.status = AppointmentStatus.cancelled
+        appt.cancelled_at = datetime.now()
+        appt.cancel_reason = reason
+        appointments[appt.id] = appt
+        student = students.get(appt.student_id)
+        cancelled_info.append(
+            CancelledAppointmentInfo(
+                appointment_id=appt.id,
+                student_id=appt.student_id,
+                student_name=student.name if student else "",
+                start_time=appt.start_time,
+                end_time=appt.end_time,
+            )
+        )
+    return cancelled_info
 
 
 def _check_maintenance_conflict(coach_id: int, start_time: datetime, end_time: datetime, exclude_maintenance_id: int | None = None) -> bool:
@@ -61,7 +99,7 @@ def _check_maintenance_conflict(coach_id: int, start_time: datetime, end_time: d
     )
 
 
-def create_maintenance(payload: CarMaintenanceCreate) -> CarMaintenanceRead:
+def create_maintenance(payload: CarMaintenanceCreate) -> CarMaintenanceReadWithCancellations:
     if payload.coach_id not in coaches:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Coach not found")
     start_time = _as_naive(payload.start_time)
@@ -73,8 +111,8 @@ def create_maintenance(payload: CarMaintenanceCreate) -> CarMaintenanceRead:
     if _check_maintenance_conflict(payload.coach_id, start_time, end_time):
         raise HTTPException(status.HTTP_409_CONFLICT, "A maintenance record already exists during this time slot for this coach")
 
-    if _check_appointment_conflict(payload.coach_id, start_time, end_time):
-        raise HTTPException(status.HTTP_409_CONFLICT, "There are existing appointments during this time slot, cancel them first")
+    conflicts = _find_conflict_appointments(payload.coach_id, start_time, end_time)
+    cancelled = _cancel_conflicts(conflicts)
 
     maintenance = CarMaintenance(
         id=next_id("maintenance"),
@@ -86,16 +124,31 @@ def create_maintenance(payload: CarMaintenanceCreate) -> CarMaintenanceRead:
         created_at=datetime.now(),
     )
     car_maintenances[maintenance.id] = maintenance
-    return maintenance_to_read(maintenance)
+    return _maintenance_with_cancellations(maintenance, cancelled)
 
 
-def update_maintenance_status(maintenance_id: int, status_value: MaintenanceStatus) -> CarMaintenanceRead:
+def update_maintenance_status(maintenance_id: int, status_value: MaintenanceStatus) -> CarMaintenanceReadWithCancellations:
     maintenance = car_maintenances.get(maintenance_id)
     if not maintenance:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Maintenance record not found")
+
+    cancelled: list[CancelledAppointmentInfo] = []
+    old_status = maintenance.status
+    was_active = old_status in (MaintenanceStatus.scheduled, MaintenanceStatus.in_progress)
+    is_active = status_value in (MaintenanceStatus.scheduled, MaintenanceStatus.in_progress)
+
     maintenance.status = status_value
     car_maintenances[maintenance.id] = maintenance
-    return maintenance_to_read(maintenance)
+
+    if is_active and not was_active:
+        conflicts = _find_conflict_appointments(
+            maintenance.coach_id,
+            maintenance.start_time,
+            maintenance.end_time,
+        )
+        cancelled = _cancel_conflicts(conflicts)
+
+    return _maintenance_with_cancellations(maintenance, cancelled)
 
 
 def delete_maintenance(maintenance_id: int) -> None:
